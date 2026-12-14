@@ -5,6 +5,7 @@ const {
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const os = require('os');
 const { autoUpdater } = require('electron-updater');
 const input = require('./input');
 
@@ -40,6 +41,8 @@ function start() {
     if (s.allowControl === undefined) { s.allowControl = true; changed = true; }
     if (s.autoStart === undefined) { s.autoStart = false; changed = true; }
     if (s.startWithWindows === undefined) { s.startWithWindows = false; changed = true; }
+    const defs = { resolution: '1080p', fps: 60, bitrate: 20, audio: true, autoUpdate: true, rememberPc: true, recents: [] };
+    for (const k in defs) if (s[k] === undefined) { s[k] = defs[k]; changed = true; }
     if (changed) saveSettings(s);
     return s;
   }
@@ -54,7 +57,9 @@ function start() {
     const s = loadSettings();
     return {
       hostId: s.hostId, allowControl: s.allowControl, autoStart: s.autoStart,
-      startWithWindows: s.startWithWindows, hasPassword: !!s.pwHash, lastId: s.lastId || ''
+      startWithWindows: s.startWithWindows, hasPassword: !!s.pwHash, lastId: s.lastId || '',
+      resolution: s.resolution, fps: s.fps, bitrate: s.bitrate, audio: s.audio,
+      autoUpdate: s.autoUpdate, rememberPc: s.rememberPc, recents: s.recents || []
     };
   }
 
@@ -98,8 +103,9 @@ function start() {
   }
 
   // ---------- atualização automática ----------
+  let installRequested = false;
   function maybeInstallUpdate() {
-    if (updateReady && viewers === 0) {
+    if (updateReady && viewers === 0 && (loadSettings().autoUpdate || installRequested)) {
       isQuitting = true;
       send('update', { state: 'installing' });
       setTimeout(() => autoUpdater.quitAndInstall(true, true), 800);
@@ -107,10 +113,10 @@ function start() {
   }
   function setupUpdater() {
     if (!app.isPackaged) return;
-    autoUpdater.autoDownload = true;
+    autoUpdater.autoDownload = !!loadSettings().autoUpdate;
     autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.on('checking-for-update', () => send('update', { state: 'checking' }));
-    autoUpdater.on('update-available', i => send('update', { state: 'downloading', version: i.version }));
+    autoUpdater.on('update-available', i => send('update', { state: autoUpdater.autoDownload ? 'downloading' : 'available', version: i.version }));
     autoUpdater.on('update-not-available', () => send('update', { state: 'latest' }));
     autoUpdater.on('download-progress', p => send('update', { state: 'downloading', percent: Math.round(p.percent) }));
     autoUpdater.on('update-downloaded', i => {
@@ -144,9 +150,19 @@ function start() {
 
     ipcMain.handle('settings:set', (e, patch) => {
       const s = loadSettings();
-      for (const k of ['allowControl', 'autoStart', 'startWithWindows']) {
+      for (const k of ['allowControl', 'autoStart', 'startWithWindows', 'audio', 'autoUpdate', 'rememberPc']) {
         if (typeof patch[k] === 'boolean') s[k] = patch[k];
       }
+      if (['720p', '1080p', '1440p'].includes(patch.resolution)) s.resolution = patch.resolution;
+      if ([30, 60, 120].includes(patch.fps)) s.fps = patch.fps;
+      if (typeof patch.bitrate === 'number') s.bitrate = Math.min(80, Math.max(2, Math.round(patch.bitrate)));
+      if (Array.isArray(patch.recents)) {
+        s.recents = patch.recents
+          .filter(r => r && /^\d{9}$/.test(String(r.id)))
+          .slice(0, 8)
+          .map(r => ({ id: String(r.id), name: String(r.name || 'PC').slice(0, 40), at: Number(r.at) || Date.now() }));
+      }
+      if (typeof patch.autoUpdate === 'boolean') autoUpdater.autoDownload = patch.autoUpdate;
       if (typeof patch.lastId === 'string') s.lastId = patch.lastId.slice(0, 20);
       if (typeof patch.password === 'string' && patch.password.length >= 4) {
         s.pwSalt = crypto.randomBytes(16).toString('hex');
@@ -188,6 +204,14 @@ function start() {
     });
 
     ipcMain.handle('app:version', () => app.getVersion());
+    ipcMain.handle('app:info', () => ({ version: app.getVersion(), hostname: os.hostname() }));
+    ipcMain.on('update:check', () => { if (app.isPackaged) autoUpdater.checkForUpdates().catch(() => {}); });
+    ipcMain.on('update:install', () => {
+      if (!app.isPackaged) return;
+      installRequested = true;
+      if (updateReady) maybeInstallUpdate();
+      else autoUpdater.downloadUpdate().catch(() => send('update', { state: 'error' }));
+    });
     ipcMain.on('win:min', () => win.minimize());
     ipcMain.on('win:close', () => win.close());
     ipcMain.on('win:fullscreen', (e, v) => win.setFullScreen(typeof v === 'boolean' ? v : !win.isFullScreen()));

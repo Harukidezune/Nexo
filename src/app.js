@@ -1,6 +1,15 @@
 const PREFIX = 'nexo-pc-v1-';
 const $ = id => document.getElementById(id);
 let settings = {};
+let myName = 'PC';
+const RES = { '720p': [1280, 720], '1080p': [1920, 1080], '1440p': [2560, 1440] };
+const ICONS = {
+  mouse: '<svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></svg>',
+  eye: '<svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  pc: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+  power: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg>'
+};
+function esc(t) { const d = document.createElement('div'); d.textContent = String(t); return d.innerHTML; }
 
 // ================= utilidades =================
 function setStatus(which, text, state) {
@@ -33,8 +42,8 @@ async function boostSender(pc) {
     if (!sender.track || sender.track.kind !== 'video') continue;
     const p = sender.getParameters();
     if (!p.encodings || !p.encodings.length) p.encodings = [{}];
-    p.encodings[0].maxBitrate = 20000000;
-    p.encodings[0].maxFramerate = 60;
+    p.encodings[0].maxBitrate = (settings.bitrate || 20) * 1000000;
+    p.encodings[0].maxFramerate = settings.fps || 60;
     p.degradationPreference = 'maintain-framerate';
     try { await sender.setParameters(p); } catch (e) { console.warn(e); }
   }
@@ -43,8 +52,7 @@ async function boostSender(pc) {
 // ================= navegação e janela =================
 document.querySelectorAll('.nav').forEach(b => b.onclick = () => {
   document.querySelectorAll('.nav').forEach(x => x.classList.toggle('active', x === b));
-  $('tab-host').classList.toggle('hidden', b.dataset.tab !== 'host');
-  $('tab-client').classList.toggle('hidden', b.dataset.tab !== 'client');
+  for (const t of ['host', 'client', 'set']) $('tab-' + t).classList.toggle('hidden', b.dataset.tab !== t);
 });
 $('btn-min').onclick = () => nexo.minimize();
 $('btn-close').onclick = () => nexo.close();
@@ -54,11 +62,18 @@ nexo.onUpdate(d => {
   const txt = {
     checking: 'Procurando atualização...',
     downloading: 'Baixando atualização' + (d.percent != null ? ' ' + d.percent + '%' : '...'),
+    available: 'Atualização disponível' + (d.version ? ' (v' + d.version + ')' : ''),
     ready: 'Atualização pronta. Instala quando ninguém estiver conectado.',
     installing: 'Instalando atualização...',
     latest: '', error: ''
   };
   el.textContent = txt[d.state] || '';
+  const ut = $('upd-text'), dot = $('upd-dot');
+  const v = $('version').textContent;
+  if (d.state === 'latest') { ut.textContent = 'Versão ' + v.slice(1) + ' · você está na mais nova'; dot.className = 'dot ok'; }
+  else if (d.state === 'error') { ut.textContent = 'Não foi possível procurar atualização.'; dot.className = 'dot bad'; }
+  else if (txt[d.state]) { ut.textContent = txt[d.state]; dot.className = 'dot wait'; }
+  $('btn-upd-install').classList.toggle('hidden', !(d.state === 'available' || (d.state === 'ready' && !settings.autoUpdate)));
 });
 
 // ================= ESTE PC (transmitir) =================
@@ -71,18 +86,23 @@ function refreshViewers() {
   const ul = $('viewers');
   ul.innerHTML = '';
   if (!viewers.size) {
-    ul.innerHTML = '<li class="empty">Ninguém conectado</li>';
+    ul.innerHTML = '<div class="empty">Ninguém conectado</div>';
   } else {
     for (const [id, v] of viewers) {
-      const li = document.createElement('li');
-      li.innerHTML = '<span>● Conexão ' + v.n + (v.control ? ' · controlando' : ' · só vendo') + '</span>';
+      const row = document.createElement('div');
+      row.className = 'item';
+      row.innerHTML = '<span class="ic">' + (v.control ? ICONS.mouse : ICONS.eye) + '</span>' +
+        '<span class="txt"><b>' + esc(v.name || ('Conexão ' + v.n)) + '</b><span>' +
+        (v.control ? 'controlando' : 'só vendo') + (v.rtt != null ? ' · ' + v.rtt + ' ms' : '') + '</span></span>';
       const b = document.createElement('button');
       b.textContent = 'Desconectar';
       b.onclick = () => dropViewer(id);
-      li.appendChild(b);
-      ul.appendChild(li);
+      row.appendChild(b);
+      ul.appendChild(row);
     }
   }
+  $('host-pill').classList.toggle('hidden', !(hosting && hostPeer && hostPeer.open));
+  updateMetrics();
   if (hosting && hostPeer && hostPeer.open) {
     setStatus('host', viewers.size ? 'Transmitindo para ' + viewers.size + (viewers.size === 1 ? ' pessoa' : ' pessoas') : 'Pronto. Esperando alguém conectar.', 'ok');
   }
@@ -108,10 +128,12 @@ async function startHost() {
     return;
   }
   try {
+    const [w, h] = RES[settings.resolution] || RES['1080p'];
     hostStream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: 60, max: 60 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      video: { frameRate: { ideal: settings.fps, max: settings.fps }, width: { ideal: w, max: w }, height: { ideal: h, max: h } },
       audio: true
     });
+    hostStream.getAudioTracks().forEach(t => { t.enabled = !!settings.audio; });
   } catch (e) {
     setStatus('host', 'Não foi possível capturar a tela.', 'bad');
     return;
@@ -121,7 +143,7 @@ async function startHost() {
   if (vt) vt.onended = () => stopHost();
 
   hosting = true;
-  $('btn-host').textContent = 'Parar transmissão';
+  $('btn-host').innerHTML = ICONS.power + 'Parar transmissão';
   $('btn-host').classList.add('stop');
   setStatus('host', 'Conectando ao servidor...', 'wait');
   reportHost();
@@ -172,9 +194,9 @@ function onViewerConnection(conn) {
         return;
       }
       authed = true;
-      conn.send({ t: 'auth-ok', control: r.control });
+      conn.send({ t: 'auth-ok', control: r.control, name: myName });
       const call = hostPeer.call(conn.peer, hostStream);
-      viewers.set(conn.peer, { conn, call, control: r.control, n: ++viewerSeq });
+      viewers.set(conn.peer, { conn, call, control: r.control, n: ++viewerSeq, name: String(m.name || '').slice(0, 40) });
       refreshViewers();
       call.on('close', () => dropViewer(conn.peer));
       call.on('error', () => dropViewer(conn.peer));
@@ -198,13 +220,15 @@ function stopHost() {
   hostStream = null; hostPeer = null;
   $('btn-host').textContent = 'Começar a transmitir';
   $('btn-host').classList.remove('stop');
+  $('host-pill').classList.add('hidden');
   setStatus('host', 'Parado', '');
+  updateMetrics();
   reportHost();
 }
 
 $('btn-host').onclick = () => hosting ? stopHost() : startHost();
 
-$('host-id').onclick = () => {
+$('btn-copy').onclick = $('host-id').onclick = () => {
   navigator.clipboard.writeText(settings.hostId).then(() => setStatus('host', 'ID copiado!', hosting ? 'ok' : ''));
 };
 
@@ -232,7 +256,7 @@ $('opt-windows').onchange = async e => { settings = await nexo.setSettings({ sta
 
 // ================= CONECTAR (ver e controlar) =================
 let clientPeer = null, clientConn = null, clientCall = null, statsTimer = null, connectTimer = null;
-let controlAllowed = false, controlOn = true, gameMode = false, ending = false;
+let controlAllowed = false, controlOn = true, gameMode = false, ending = false, currentId = '';
 const downKeys = new Set(), downButtons = new Set();
 
 $('c-id').addEventListener('input', e => { e.target.value = formatId(e.target.value); });
@@ -246,6 +270,7 @@ $('btn-connect').onclick = () => {
   if (!pw) { setStatus('client', 'Digite a senha.', 'bad'); return; }
   if (id === settings.hostId) { setStatus('client', 'Esse é o ID deste próprio PC.', 'bad'); return; }
   nexo.setSettings({ lastId: id });
+  currentId = id;
   ending = false;
   $('btn-connect').disabled = true;
   setStatus('client', 'Procurando o PC...', 'wait');
@@ -253,7 +278,7 @@ $('btn-connect').onclick = () => {
   clientPeer = new Peer();
   clientPeer.on('open', () => {
     clientConn = clientPeer.connect(PREFIX + id, { reliable: true, serialization: 'json' });
-    clientConn.on('open', () => { setStatus('client', 'Conferindo a senha...', 'wait'); clientConn.send({ t: 'auth', pw }); });
+    clientConn.on('open', () => { setStatus('client', 'Conferindo a senha...', 'wait'); clientConn.send({ t: 'auth', pw, name: myName }); });
     clientConn.on('data', onHostMessage);
     clientConn.on('close', () => endClient(clientCall ? 'A conexão foi encerrada.' : 'O PC recusou a conexão.'));
   });
@@ -280,6 +305,7 @@ function onHostMessage(m) {
   if (!m || typeof m !== 'object') return;
   if (m.t === 'auth-ok') {
     controlAllowed = !!m.control;
+    if ($('opt-remember').checked) saveRecent(currentId, m.name);
     setStatus('client', 'Senha certa. Recebendo a imagem...', 'wait');
   } else if (m.t === 'auth-fail') {
     endClient(m.reason || 'Senha incorreta.');
@@ -305,9 +331,10 @@ function openViewer() {
 
 function updateBar() {
   const c = $('v-control');
-  c.textContent = !controlAllowed ? 'Controle: bloqueado' : (controlOn ? 'Controle: ligado' : 'Controle: desligado');
+  c.querySelector('span').textContent = controlAllowed ? 'Controle' : 'Só vendo';
   c.classList.toggle('on', controlAllowed && controlOn);
   c.disabled = !controlAllowed;
+  $('v-mute').classList.toggle('on', !video.muted);
   $('v-game').classList.toggle('on', gameMode);
 }
 
@@ -351,7 +378,7 @@ function startStats(pc) {
       }
       if (s.type === 'candidate-pair' && s.nominated && s.currentRoundTripTime != null) rtt = Math.round(s.currentRoundTripTime * 1000);
     });
-    $('stats').textContent = Math.round(fps) + ' fps · ' + mbps.toFixed(1) + ' Mbps' +
+    $('stats-text').textContent = Math.round(fps) + ' fps · ' + mbps.toFixed(1) + ' Mbps' +
       (rtt != null ? ' · ' + rtt + ' ms' : '') + (res ? ' · ' + res : '');
   }, 1000);
 }
@@ -454,10 +481,11 @@ $('v-game').onclick = () => {
 };
 let isFull = false;
 $('v-full').onclick = () => nexo.fullscreen(!isFull);
-nexo.onFullscreen(v => { isFull = v; $('v-full').textContent = v ? 'Sair da tela cheia' : 'Tela cheia'; });
+nexo.onFullscreen(v => { isFull = v; $('v-full').querySelector('span').textContent = v ? 'Sair da tela cheia' : 'Tela cheia'; });
 $('v-mute').onclick = () => {
   video.muted = !video.muted;
-  $('v-mute').textContent = video.muted ? 'Som: desligado' : 'Som: ligado';
+  $('v-mute').querySelector('span').textContent = video.muted ? 'Mudo' : 'Som';
+  updateBar();
 };
 $('v-exit').onclick = () => endClient();
 
@@ -470,6 +498,115 @@ $('v-exit').onclick = () => endClient();
   $('opt-windows').checked = settings.startWithWindows;
   if (settings.hasPassword) $('pw').placeholder = 'Senha definida (digite para trocar)';
   if (settings.lastId) $('c-id').value = formatId(settings.lastId);
-  $('version').textContent = 'v' + await nexo.version();
+  const info = await nexo.info();
+  myName = info.hostname || 'PC';
+  $('version').textContent = 'v' + info.version;
+  $('upd-text').textContent = 'Versão ' + info.version;
+  $('opt-remember').checked = settings.rememberPc;
+  renderSettings();
+  renderRecents();
+  updateMetrics();
   if (settings.autoStart && settings.hasPassword) startHost();
 })();
+
+// ================= métricas da transmissão =================
+function updateMetrics() {
+  const vt = hostStream && hostStream.getVideoTracks()[0];
+  const st = vt ? vt.getSettings() : null;
+  $('m-res').textContent = st && st.width ? st.width + '×' + st.height : (settings.resolution || '-');
+  $('m-fps').textContent = (st && st.frameRate ? Math.round(st.frameRate) : settings.fps) + ' fps';
+  $('m-rate').textContent = settings.bitrate + ' Mbps';
+  const hasAudio = hostStream ? hostStream.getAudioTracks().length > 0 : true;
+  $('m-audio').textContent = settings.audio && hasAudio ? 'Ligado' : 'Desligado';
+}
+
+// Atraso de cada pessoa conectada, a cada 2 segundos
+setInterval(async () => {
+  if (!viewers.size) return;
+  let changed = false;
+  for (const v of viewers.values()) {
+    const pc = v.call && v.call.peerConnection;
+    if (!pc) continue;
+    try {
+      const rep = await pc.getStats();
+      rep.forEach(s => {
+        if (s.type === 'candidate-pair' && s.nominated && s.currentRoundTripTime != null) {
+          const ms = Math.round(s.currentRoundTripTime * 1000);
+          if (ms !== v.rtt) { v.rtt = ms; changed = true; }
+        }
+      });
+    } catch (e) {}
+  }
+  if (changed) refreshViewers();
+}, 2000);
+
+// ================= recentes =================
+function saveRecent(id, name) {
+  if (!id) return;
+  const list = (settings.recents || []).filter(r => r.id !== id);
+  list.unshift({ id, name: name || 'PC', at: Date.now() });
+  settings.recents = list.slice(0, 8);
+  nexo.setSettings({ recents: settings.recents }).then(s => { settings = s; renderRecents(); });
+}
+function whenText(t) {
+  const days = Math.floor((Date.now() - t) / 86400000);
+  if (days <= 0) return 'hoje';
+  if (days === 1) return 'ontem';
+  return 'há ' + days + ' dias';
+}
+function renderRecents() {
+  const box = $('recents');
+  box.innerHTML = '';
+  const list = settings.recents || [];
+  if (!list.length) { box.innerHTML = '<div class="empty">Os PCs que você conectar aparecem aqui.</div>'; return; }
+  for (const r of list) {
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.innerHTML = '<span class="ic">' + ICONS.pc + '</span><span class="txt"><b>' + esc(r.name) + '</b><span>' +
+      formatId(r.id) + ' · ' + whenText(r.at) + '</span></span>';
+    const go = document.createElement('button');
+    go.className = 'go'; go.textContent = 'Conectar';
+    go.onclick = () => { $('c-id').value = formatId(r.id); $('c-pw').focus(); setStatus('client', 'Digite a senha de ' + r.name + '.', ''); };
+    const del = document.createElement('button');
+    del.className = 'del'; del.textContent = '✕'; del.setAttribute('aria-label', 'Remover');
+    del.onclick = async () => { settings = await nexo.setSettings({ recents: (settings.recents || []).filter(x => x.id !== r.id) }); renderRecents(); };
+    row.appendChild(go); row.appendChild(del);
+    box.appendChild(row);
+  }
+}
+$('opt-remember').onchange = async e => { settings = await nexo.setSettings({ rememberPc: e.target.checked }); };
+
+// ================= ajustes =================
+function renderSettings() {
+  document.querySelectorAll('#seg-res button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.resolution));
+  document.querySelectorAll('#seg-fps button').forEach(b => b.classList.toggle('on', Number(b.dataset.v) === settings.fps));
+  $('rate').value = settings.bitrate;
+  $('rate-out').textContent = settings.bitrate + ' Mbps';
+  $('opt-audio').checked = settings.audio;
+  $('opt-update').checked = settings.autoUpdate;
+}
+
+// Aplica na hora, se estiver transmitindo
+async function applyQuality() {
+  if (!hostStream) { updateMetrics(); return; }
+  const vt = hostStream.getVideoTracks()[0];
+  const [w, h] = RES[settings.resolution] || RES['1080p'];
+  try { await vt.applyConstraints({ width: { ideal: w, max: w }, height: { ideal: h, max: h }, frameRate: { ideal: settings.fps, max: settings.fps } }); } catch (e) {}
+  hostStream.getAudioTracks().forEach(t => { t.enabled = !!settings.audio; });
+  for (const v of viewers.values()) boostSender(v.call && v.call.peerConnection);
+  setTimeout(updateMetrics, 500);
+}
+
+async function changeSetting(patch) {
+  settings = await nexo.setSettings(patch);
+  renderSettings();
+  applyQuality();
+}
+document.querySelectorAll('#seg-res button').forEach(b => b.onclick = () => changeSetting({ resolution: b.dataset.v }));
+document.querySelectorAll('#seg-fps button').forEach(b => b.onclick = () => changeSetting({ fps: Number(b.dataset.v) }));
+$('rate').oninput = e => { $('rate-out').textContent = e.target.value + ' Mbps'; };
+$('rate').onchange = e => changeSetting({ bitrate: Number(e.target.value) });
+$('opt-audio').onchange = e => changeSetting({ audio: e.target.checked });
+$('opt-update').onchange = async e => { settings = await nexo.setSettings({ autoUpdate: e.target.checked }); };
+$('btn-upd-check').onclick = () => nexo.checkUpdate();
+$('btn-upd-install').onclick = () => nexo.installUpdate();
