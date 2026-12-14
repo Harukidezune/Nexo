@@ -144,7 +144,6 @@ function start() {
   }
 
   // ---------- comunicação com a tela do app ----------
-  const authFails = [];
   function setupIpc() {
     ipcMain.handle('settings:get', () => publicSettings());
 
@@ -175,17 +174,14 @@ function start() {
       return publicSettings();
     });
 
-    // Confere a senha de quem quer conectar (com trava contra chute de senha)
+    // Confere a senha de quem quer conectar
     ipcMain.handle('auth:check', (e, pw) => {
-      const now = Date.now();
-      while (authFails.length && now - authFails[0] > 5 * 60 * 1000) authFails.shift();
-      if (authFails.length >= 5) return { ok: false, reason: 'Muitas tentativas erradas. Espere 5 minutos.' };
       const s = loadSettings();
       if (!s.pwHash) return { ok: false, reason: 'O PC ainda não tem senha definida.' };
       const given = Buffer.from(hashPw(String(pw || ''), s.pwSalt));
       const saved = Buffer.from(s.pwHash);
       const ok = given.length === saved.length && crypto.timingSafeEqual(given, saved);
-      if (!ok) { authFails.push(now); return { ok: false, reason: 'Senha incorreta.' }; }
+      if (!ok) return { ok: false, reason: 'Senha incorreta.' };
       return { ok: true, control: !!s.allowControl && input.available() };
     });
 
