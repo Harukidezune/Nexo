@@ -1,11 +1,18 @@
 name: Publicar versão
 
+# Cada envio para o main gera o Nexo.exe e publica a versão do package.json
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+    paths-ignore: ['README.md']
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   windows:
