@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Nexo</title>
+<link rel="stylesheet" href="style.css">
+<script src="../node_modules/peerjs/dist/peerjs.min.js"></script>
+</head>
+<body>
+<div id="titlebar">
+  <div class="brand"><div class="logo">N</div><span>Nexo</span></div>
+  <div id="update-info"></div>
+  <div class="win-btns">
+    <button id="btn-min" title="Minimizar">&#x2014;</button>
+    <button id="btn-close" class="close" title="Fechar">&#x2715;</button>
+  </div>
+</div>
+
+<div id="app">
+  <nav id="sidebar">
+    <button class="nav active" data-tab="host"><span class="ico">&#x1F5A5;</span><span>Este PC</span></button>
+    <button class="nav" data-tab="client"><span class="ico">&#x1F517;</span><span>Conectar</span></button>
+    <div class="spacer"></div>
+    <div id="version">v-</div>
+  </nav>
+
+  <main>
+    <!-- ESTE PC -->
+    <section id="tab-host" class="tab">
+      <h1>Este PC</h1>
+      <p class="sub">Deixe o Nexo transmitindo aqui para acessar este computador de outro lugar.</p>
+
+      <div class="grid">
+        <div class="card">
+          <label>ID deste PC</label>
+          <div class="big-id" id="host-id" title="Clique para copiar">--- --- ---</div>
+          <label>Senha de acesso</label>
+          <div class="row">
+            <input type="password" id="pw" placeholder="Defina uma senha (mín. 4)">
+            <button class="btn small" id="btn-pw">Salvar</button>
+          </div>
+          <div class="note" id="pw-note"></div>
+          <button class="btn primary" id="btn-host">Começar a transmitir</button>
+          <div class="status"><div class="dot" id="host-dot"></div><span id="host-status">Parado</span></div>
+        </div>
+
+        <div class="card">
+          <label>Opções</label>
+          <label class="toggle"><input type="checkbox" id="opt-control"><span></span>Permitir controlar mouse e teclado</label>
+          <label class="toggle"><input type="checkbox" id="opt-autostart"><span></span>Começar a transmitir ao abrir o Nexo</label>
+          <label class="toggle"><input type="checkbox" id="opt-windows"><span></span>Abrir o Nexo junto com o Windows</label>
+          <label style="margin-top:18px">Conectados agora</label>
+          <ul id="viewers"><li class="empty">Ninguém conectado</li></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONECTAR -->
+    <section id="tab-client" class="tab hidden">
+      <h1>Conectar</h1>
+      <p class="sub">Digite o ID e a senha que aparecem no PC que está transmitindo.</p>
+      <div class="card narrow">
+        <label>ID do PC</label>
+        <input id="c-id" class="id-input" placeholder="000 000 000" maxlength="11" autocomplete="off">
+        <label>Senha</label>
+        <input id="c-pw" type="password" placeholder="Senha" autocomplete="off">
+        <button class="btn primary" id="btn-connect">Conectar</button>
+        <div class="status"><div class="dot" id="client-dot"></div><span id="client-status">Desconectado</span></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Tela remota -->
+<div id="viewer" class="hidden">
+  <video id="video" autoplay playsinline></video>
+  <div id="bar">
+    <span id="stats">-- fps</span>
+    <button id="v-control">Controle: ligado</button>
+    <button id="v-game" title="Trava o mouse dentro da tela, para jogos. Aperte ESC para soltar.">Modo jogo</button>
+    <button id="v-full">Tela cheia</button>
+    <button id="v-mute">Som: ligado</button>
+    <button id="v-exit" class="exit">Sair</button>
+  </div>
+  <div id="toast"></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

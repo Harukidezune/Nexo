@@ -1,0 +1,69 @@
+{
+  "name": "nexo",
+  "productName": "Nexo",
+  "version": "0.1.0",
+  "description": "Nexo - acesse e jogue no seu PC de qualquer lugar",
+  "author": "Haruki Dezune",
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9",
+    "koffi": "^2.9.1",
+    "peerjs": "^1.5.4"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.harukidezune.nexo",
+    "productName": "Nexo",
+    "copyright": "Haruki Dezune",
+    "files": [
+      "main.js",
+      "input.js",
+      "preload.js",
+      "src/**/*",
+      "build/icon.png"
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Nexo.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Nexo",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Harukidezune",
+        "repo": "nexo",
+        "releaseType": "release"
+      }
+    ]
+  }
+}
